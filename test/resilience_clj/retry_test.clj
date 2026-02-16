@@ -4,21 +4,21 @@
    [resilience-clj.retry :as retry]))
 
 ;; ---------------------------------------------------------------------------
-;; ヘルパー
+;; Helpers
 ;; ---------------------------------------------------------------------------
 
 (defn- succeeding-fn
-  "常に成功する関数"
+  "Always succeeds."
   [& _args]
   {:status 200 :body "ok"})
 
 (defn- failing-fn
-  "常に例外を投げる関数"
+  "Always throws an exception."
   [& _args]
   (throw (ex-info "connection refused" {:type :connection-error})))
 
 (defn- make-flaky-fn
-  "最初の n 回は例外を投げ、その後は成功する関数を返す"
+  "Returns a fn that throws for the first n calls, then succeeds."
   [fail-count]
   (let [counter (atom 0)]
     (fn [& _args]
@@ -27,7 +27,7 @@
         {:status 200 :body "ok"}))))
 
 (defn- make-value-flaky-fn
-  "最初の n 回は失敗値を返し、その後は成功値を返す関数を返す"
+  "Returns a fn that returns a failure value for the first n calls, then succeeds."
   [fail-count]
   (let [counter (atom 0)]
     (fn [& _args]
@@ -36,16 +36,16 @@
         {:status 200 :body "ok"}))))
 
 ;; ---------------------------------------------------------------------------
-;; 4.1 wrap — 基本ラップ
+;; 4.1 wrap — basics
 ;; ---------------------------------------------------------------------------
 
 (deftest wrap-success-test
-  (testing "成功時はそのまま戻り値を返す"
+  (testing "returns the result as-is on success"
     (let [resilient (retry/wrap succeeding-fn {})]
       (is (= {:status 200 :body "ok"} (resilient))))))
 
 (deftest wrap-no-retry-on-success-test
-  (testing "成功時はリトライしない"
+  (testing "does not retry on success"
     (let [call-count (atom 0)
           f          (fn [& _] (swap! call-count inc) {:status 200})
           resilient  (retry/wrap f {:max-attempts 3})]
@@ -53,25 +53,25 @@
       (is (= 1 @call-count)))))
 
 ;; ---------------------------------------------------------------------------
-;; 4.2 例外リトライ
+;; 4.2 exception retry
 ;; ---------------------------------------------------------------------------
 
 (deftest retry-on-exception-test
-  (testing "例外時にリトライし、最終的に成功する"
+  (testing "retries on exception and eventually succeeds"
     (let [flaky     (make-flaky-fn 2)
           resilient (retry/wrap flaky {:max-attempts 3
                                        :backoff-ms   1})]
       (is (= {:status 200 :body "ok"} (resilient))))))
 
 (deftest retry-exhausted-exception-test
-  (testing "リトライ回数を使い切ったら例外を再 throw する"
+  (testing "re-throws exception when retries are exhausted"
     (let [resilient (retry/wrap failing-fn {:max-attempts 3
                                             :backoff-ms   1})]
       (is (thrown-with-msg? Exception #"connection refused"
                             (resilient))))))
 
 (deftest retry-call-count-test
-  (testing "max-attempts 回だけ呼ばれる"
+  (testing "calls f exactly max-attempts times"
     (let [call-count (atom 0)
           f          (fn [& _]
                        (swap! call-count inc)
@@ -82,11 +82,11 @@
       (is (= 4 @call-count)))))
 
 ;; ---------------------------------------------------------------------------
-;; 4.3 戻り値ベースのリトライ (retry?)
+;; 4.3 return-value-based retry (retry?)
 ;; ---------------------------------------------------------------------------
 
 (deftest retry-on-value-test
-  (testing "retry? で戻り値ベースのリトライ判定ができる"
+  (testing "retry? enables return-value-based retry"
     (let [flaky     (make-value-flaky-fn 2)
           resilient (retry/wrap flaky {:max-attempts 3
                                        :backoff-ms   1
@@ -96,7 +96,7 @@
       (is (= {:status 200 :body "ok"} (resilient))))))
 
 (deftest retry-on-value-exhausted-test
-  (testing "retry? でリトライ回数を使い切ったら最後の戻り値を返す"
+  (testing "returns last result when retries are exhausted via retry?"
     (let [f         (fn [& _] {:status 500 :body "error"})
           resilient (retry/wrap f {:max-attempts 2
                                    :backoff-ms   1
@@ -105,11 +105,11 @@
       (is (= {:status 500 :body "error"} (resilient))))))
 
 ;; ---------------------------------------------------------------------------
-;; 4.4 バックオフ
+;; 4.4 backoff
 ;; ---------------------------------------------------------------------------
 
 (deftest exponential-backoff-test
-  (testing "指数バックオフが適用される（実行時間で間接的に検証）"
+  (testing "exponential backoff is applied (verified via elapsed time)"
     (let [start     (System/currentTimeMillis)
           resilient (retry/wrap failing-fn {:max-attempts   3
                                             :backoff-ms     50
@@ -117,25 +117,24 @@
                                             :jitter         0.0})]
       (try (resilient) (catch Exception _))
       (let [elapsed (- (System/currentTimeMillis) start)]
-        ;; 1回目の待ち: 50ms, 2回目の待ち: 100ms = 合計 150ms 以上
         (is (>= elapsed 100))))))
 
 ;; ---------------------------------------------------------------------------
-;; 4.5 デフォルト設定
+;; 4.5 default config
 ;; ---------------------------------------------------------------------------
 
 (deftest default-config-test
-  (testing "デフォルト設定で動作する"
+  (testing "works with default config"
     (let [flaky     (make-flaky-fn 1)
           resilient (retry/wrap flaky {:backoff-ms 1})]
       (is (= {:status 200 :body "ok"} (resilient))))))
 
 ;; ---------------------------------------------------------------------------
-;; 4.6 引数の透過
+;; 4.6 argument passthrough
 ;; ---------------------------------------------------------------------------
 
 (deftest args-passthrough-test
-  (testing "引数が元の関数にそのまま渡される"
+  (testing "arguments are passed through to the original function"
     (let [f         (fn [a b] (+ a b))
           resilient (retry/wrap f {})]
       (is (= 5 (resilient 2 3))))))

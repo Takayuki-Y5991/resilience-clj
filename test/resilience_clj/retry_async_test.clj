@@ -5,7 +5,7 @@
    [resilience-clj.retry :as retry]))
 
 ;; ---------------------------------------------------------------------------
-;; ヘルパー
+;; Helpers
 ;; ---------------------------------------------------------------------------
 
 (defn- succeeding-fn [& _args]
@@ -29,17 +29,17 @@
         {:status 200 :body "ok"}))))
 
 ;; ---------------------------------------------------------------------------
-;; 5.1 wrap-async — 基本
+;; 5.1 wrap-async — basics
 ;; ---------------------------------------------------------------------------
 
 (deftest wrap-async-success-test
-  (testing "成功時は channel から戻り値を取得できる"
+  (testing "retrieves the result from the channel on success"
     (let [resilient (retry/wrap-async succeeding-fn {})
           result    (async/<!! (resilient))]
       (is (= {:status 200 :body "ok"} result)))))
 
 (deftest wrap-async-no-retry-on-success-test
-  (testing "成功時はリトライしない"
+  (testing "does not retry on success"
     (let [call-count (atom 0)
           f          (fn [& _] (swap! call-count inc) {:status 200})
           resilient  (retry/wrap-async f {:max-attempts 3})
@@ -47,11 +47,11 @@
       (is (= 1 @call-count)))))
 
 ;; ---------------------------------------------------------------------------
-;; 5.2 例外リトライ（非同期）
+;; 5.2 exception retry (async)
 ;; ---------------------------------------------------------------------------
 
 (deftest wrap-async-retry-on-exception-test
-  (testing "例外時にリトライし、最終的に成功する"
+  (testing "retries on exception and eventually succeeds"
     (let [flaky     (make-flaky-fn 2)
           resilient (retry/wrap-async flaky {:max-attempts 3
                                              :backoff-ms   1})
@@ -59,18 +59,18 @@
       (is (= {:status 200 :body "ok"} result)))))
 
 (deftest wrap-async-retry-exhausted-test
-  (testing "リトライ回数を使い切ったら例外を channel に返す"
+  (testing "returns the exception on the channel when retries are exhausted"
     (let [resilient (retry/wrap-async failing-fn {:max-attempts 3
                                                    :backoff-ms   1})
           result    (async/<!! (resilient))]
       (is (instance? Throwable result)))))
 
 ;; ---------------------------------------------------------------------------
-;; 5.3 戻り値ベースのリトライ（非同期）
+;; 5.3 return-value-based retry (async)
 ;; ---------------------------------------------------------------------------
 
 (deftest wrap-async-retry-on-value-test
-  (testing "retry? で戻り値ベースのリトライ判定ができる"
+  (testing "retry? enables return-value-based retry"
     (let [flaky     (make-value-flaky-fn 2)
           resilient (retry/wrap-async flaky {:max-attempts 3
                                              :backoff-ms   1
@@ -79,23 +79,22 @@
       (is (= {:status 200 :body "ok"} result)))))
 
 ;; ---------------------------------------------------------------------------
-;; 5.4 引数の透過（非同期）
+;; 5.4 argument passthrough (async)
 ;; ---------------------------------------------------------------------------
 
 (deftest wrap-async-args-passthrough-test
-  (testing "引数が元の関数にそのまま渡される"
+  (testing "arguments are passed through to the original function"
     (let [f         (fn [a b] (+ a b))
           resilient (retry/wrap-async f {})
           result    (async/<!! (resilient 2 3))]
       (is (= 5 result)))))
 
-
 ;; ---------------------------------------------------------------------------
-;; 5.5 戻り値ベースのリトライ回数使い切り（非同期）
+;; 5.5 return-value retry exhaustion (async)
 ;; ---------------------------------------------------------------------------
 
 (deftest wrap-async-retry-on-value-exhausted-test
-  (testing "retry? でリトライ回数を使い切ったら最後の戻り値を返す"
+  (testing "returns last result when retries are exhausted via retry?"
     (let [f         (fn [& _] {:status 500 :body "error"})
           resilient (retry/wrap-async f {:max-attempts 2
                                           :backoff-ms   1
@@ -104,11 +103,11 @@
       (is (= {:status 500 :body "error"} result)))))
 
 ;; ---------------------------------------------------------------------------
-;; 5.6 指数バックオフ（非同期）
+;; 5.6 exponential backoff (async)
 ;; ---------------------------------------------------------------------------
 
 (deftest wrap-async-backoff-test
-  (testing "非同期版でも指数バックオフが適用される"
+  (testing "exponential backoff is applied in async version"
     (let [start     (System/currentTimeMillis)
           resilient (retry/wrap-async failing-fn {:max-attempts   3
                                                    :backoff-ms     50

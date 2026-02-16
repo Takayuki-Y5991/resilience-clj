@@ -5,36 +5,36 @@
    [resilience-clj.circuit-breaker :as cb]))
 
 ;; ---------------------------------------------------------------------------
-;; ヘルパー
+;; Helpers
 ;; ---------------------------------------------------------------------------
 
 (defn- succeeding-fn
-  "常に成功する関数"
+  "Always succeeds."
   [& _args]
   {:status 200 :body "ok"})
 
 (defn- failing-fn
-  "常に例外を投げる関数"
+  "Always throws an exception."
   [& _args]
   (throw (ex-info "connection refused" {:type :connection-error})))
 
 (defn- value-failing-fn
-  "例外ではなく失敗値を返す関数"
+  "Returns a failure value instead of throwing."
   [& _args]
   {:status 500 :body "internal server error"})
 
 ;; ---------------------------------------------------------------------------
-;; 3.1 create — breaker の生成
+;; 3.1 create
 ;; ---------------------------------------------------------------------------
 
 (deftest create-test
-  (testing "デフォルト設定で breaker を生成できる"
+  (testing "creates a breaker with default config"
     (let [breaker (cb/create {})]
       (is (map? breaker))
       (is (= :closed (cb/status breaker)))
       (cb/shutdown! breaker)))
 
-  (testing "カスタム設定で breaker を生成できる"
+  (testing "creates a breaker with custom config"
     (let [breaker (cb/create {:failure-threshold 3
                               :reset-timeout-ms  5000
                               :half-open-calls   2})]
@@ -42,21 +42,21 @@
       (cb/shutdown! breaker))))
 
 ;; ---------------------------------------------------------------------------
-;; 3.2 status — 状態確認
+;; 3.2 status
 ;; ---------------------------------------------------------------------------
 
 (deftest status-test
-  (testing "初期状態は :closed"
+  (testing "initial state is :closed"
     (let [breaker (cb/create {})]
       (is (= :closed (cb/status breaker)))
       (cb/shutdown! breaker))))
 
 ;; ---------------------------------------------------------------------------
-;; 3.3 wrap — 関数ラップ
+;; 3.3 wrap
 ;; ---------------------------------------------------------------------------
 
 (deftest wrap-success-test
-  (testing "成功時は元の関数の戻り値をそのまま返す"
+  (testing "returns the original function's result on success"
     (let [breaker   (cb/create {})
           safe-call (cb/wrap breaker succeeding-fn)]
       (is (= {:status 200 :body "ok"} (safe-call)))
@@ -64,19 +64,17 @@
       (cb/shutdown! breaker))))
 
 (deftest wrap-exception-failure-test
-  (testing "例外は常に失敗としてカウントされる"
+  (testing "exceptions are always counted as failures"
     (let [breaker   (cb/create {:failure-threshold 2})
           safe-call (cb/wrap breaker failing-fn)]
-      ;; 1回目の失敗
       (is (thrown? Exception (safe-call)))
       (is (= :closed (cb/status breaker)))
-      ;; 2回目の失敗 → threshold 到達 → open
       (is (thrown? Exception (safe-call)))
       (is (= :open (cb/status breaker)))
       (cb/shutdown! breaker))))
 
 (deftest wrap-value-failure-test
-  (testing "failure? で戻り値ベースの失敗判定ができる"
+  (testing "failure? enables return-value-based failure detection"
     (let [breaker   (cb/create {:failure-threshold 2
                                 :failure?          (fn [result]
                                                      (and (map? result)
@@ -89,27 +87,25 @@
       (cb/shutdown! breaker))))
 
 ;; ---------------------------------------------------------------------------
-;; 3.4 circuit open 時の拒否
+;; 3.4 circuit open rejection
 ;; ---------------------------------------------------------------------------
 
 (deftest circuit-open-rejection-test
-  (testing "open 状態では呼び出しを拒否し plain data を返す"
+  (testing "rejects calls with plain data when open"
     (let [breaker   (cb/create {:failure-threshold 1})
           safe-call (cb/wrap breaker failing-fn)]
-      ;; open にする
       (is (thrown? Exception (safe-call)))
       (is (= :open (cb/status breaker)))
-      ;; open 時は拒否
       (is (= {:resilience/rejected :circuit-open}
              (safe-call)))
       (cb/shutdown! breaker))))
 
 ;; ---------------------------------------------------------------------------
-;; 3.5 reset! — 手動リセット
+;; 3.5 reset!
 ;; ---------------------------------------------------------------------------
 
 (deftest reset!-test
-  (testing "手動リセットで closed に戻る"
+  (testing "manual reset returns to :closed"
     (let [breaker   (cb/create {:failure-threshold 1})
           safe-call (cb/wrap breaker failing-fn)]
       (is (thrown? Exception (safe-call)))
@@ -119,28 +115,26 @@
       (cb/shutdown! breaker))))
 
 ;; ---------------------------------------------------------------------------
-;; 3.6 half-open 遷移（タイマーベース）
+;; 3.6 half-open transition (timer-based)
 ;; ---------------------------------------------------------------------------
 
 (deftest half-open-transition-test
-  (testing "reset-timeout 後に half-open に遷移する"
+  (testing "transitions to half-open after reset-timeout"
     (let [breaker   (cb/create {:failure-threshold 1
                                 :reset-timeout-ms  100})
           safe-call (cb/wrap breaker failing-fn)]
-      ;; open にする
       (is (thrown? Exception (safe-call)))
       (is (= :open (cb/status breaker)))
-      ;; timeout 待ち
       (Thread/sleep 250)
       (is (= :half-open (cb/status breaker)))
       (cb/shutdown! breaker))))
 
 ;; ---------------------------------------------------------------------------
-;; 3.7 half-open → closed（成功時）
+;; 3.7 half-open -> closed (on success)
 ;; ---------------------------------------------------------------------------
 
 (deftest half-open-to-closed-test
-  (testing "half-open で成功すると closed に戻る"
+  (testing "transitions to closed on success in half-open"
     (let [breaker       (cb/create {:failure-threshold 1
                                     :reset-timeout-ms  100
                                     :half-open-calls   1})
@@ -150,60 +144,54 @@
                             (throw (ex-info "fail" {}))
                             {:status 200}))
           safe-call     (cb/wrap breaker flaky-fn)]
-      ;; 1回目: 失敗 → open
       (is (thrown? Exception (safe-call)))
       (is (= :open (cb/status breaker)))
-      ;; timeout 待ち → half-open
       (Thread/sleep 250)
       (is (= :half-open (cb/status breaker)))
-      ;; 3回目: 成功 → closed
       (is (= {:status 200} (safe-call)))
       (is (= :closed (cb/status breaker)))
       (cb/shutdown! breaker))))
 
 ;; ---------------------------------------------------------------------------
-;; 3.8 half-open → open（失敗時）
+;; 3.8 half-open -> open (on failure)
 ;; ---------------------------------------------------------------------------
 
 (deftest half-open-to-open-test
-  (testing "half-open で失敗すると再び open に戻る"
+  (testing "transitions back to open on failure in half-open"
     (let [breaker   (cb/create {:failure-threshold 1
                                 :reset-timeout-ms  100
                                 :half-open-calls   1})
           safe-call (cb/wrap breaker failing-fn)]
-      ;; open にする
       (is (thrown? Exception (safe-call)))
       (is (= :open (cb/status breaker)))
-      ;; timeout 待ち → half-open
       (Thread/sleep 250)
       (is (= :half-open (cb/status breaker)))
-      ;; half-open で失敗 → open
       (is (thrown? Exception (safe-call)))
       (is (= :open (cb/status breaker)))
       (cb/shutdown! breaker))))
 
 ;; ---------------------------------------------------------------------------
-;; 3.9 shutdown! — リソース解放
+;; 3.9 shutdown!
 ;; ---------------------------------------------------------------------------
 
 (deftest shutdown!-test
-  (testing "shutdown! 後も status は取得できる"
+  (testing "status is still accessible after shutdown"
     (let [breaker (cb/create {})]
       (cb/shutdown! breaker)
       (is (= :closed (cb/status breaker)))))
 
-  (testing "shutdown! は冪等である"
+  (testing "shutdown! is idempotent"
     (let [breaker (cb/create {})]
       (cb/shutdown! breaker)
       (cb/shutdown! breaker)
       (is (= :closed (cb/status breaker))))))
 
 ;; ---------------------------------------------------------------------------
-;; 3.10 on-state-change コールバック
+;; 3.10 on-state-change callback
 ;; ---------------------------------------------------------------------------
 
 (deftest on-state-change-test
-  (testing "状態遷移時にコールバックが呼ばれる"
+  (testing "callback is invoked on state transitions"
     (let [changes   (atom [])
           breaker   (cb/create {:failure-threshold 1
                                 :on-state-change   (fn [old-status new-status]

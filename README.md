@@ -1,10 +1,10 @@
 # resilience-clj
 
-不安定な外部リソース（HTTP API、DB、メッセージキュー等）への呼び出しを安全にするための汎用レジリエンスライブラリ。
+A general-purpose resilience library for safely calling unreliable external resources (HTTP APIs, databases, message queues, etc.).
 
-Plain data、高階関数パターン、`comp` / `->` による自然な合成。
+Plain data, higher-order function pattern, natural composition via `comp` / `->`.
 
-## 依存関係
+## Dependency
 
 ```clojure
 ;; project.clj
@@ -16,7 +16,7 @@ Plain data、高階関数パターン、`comp` / `->` による自然な合成�
 ```clojure
 (require '[resilience-clj.circuit-breaker :as cb])
 
-;; 作成
+;; Create
 (def breaker (cb/create {:failure-threshold 5
                          :reset-timeout-ms  10000
                          :half-open-calls   1
@@ -26,21 +26,21 @@ Plain data、高階関数パターン、`comp` / `->` による自然な合成�
                          :on-state-change   (fn [old new]
                                               (println "Circuit:" old "->" new))}))
 
-;; 関数をラップ
+;; Wrap a function
 (def safe-call (cb/wrap breaker http-get))
 
-;; 使用
+;; Use
 (safe-call "https://api.example.com")
-;; => 正常時: http-get の戻り値そのまま
-;; => 遮断時: {:resilience/rejected :circuit-open}
+;; => On success: returns http-get result as-is
+;; => When open:  {:resilience/rejected :circuit-open}
 
-;; 状態確認
+;; Check status
 (cb/status breaker)  ;; => :closed | :open | :half-open
 
-;; 手動リセット
+;; Manual reset
 (cb/reset! breaker)
 
-;; シャットダウン（go-loop 停止）
+;; Shutdown (stops go-loop)
 (cb/shutdown! breaker)
 ```
 
@@ -49,7 +49,7 @@ Plain data、高階関数パターン、`comp` / `->` による自然な合成�
 ```clojure
 (require '[resilience-clj.retry :as retry])
 
-;; 同期版
+;; Synchronous
 (def resilient-call
   (retry/wrap http-get {:max-attempts   3
                         :backoff-ms     1000
@@ -59,7 +59,7 @@ Plain data、高階関数パターン、`comp` / `->` による自然な合成�
 
 (resilient-call "https://api.example.com")
 
-;; 非同期版（戻り値は core.async channel）
+;; Asynchronous (returns a core.async channel)
 (require '[clojure.core.async :as async])
 
 (def async-call
@@ -76,13 +76,13 @@ Plain data、高階関数パターン、`comp` / `->` による自然な合成�
 (def safe-call (timeout/wrap http-get {:timeout-ms 3000}))
 
 (safe-call "https://api.example.com")
-;; => 正常時: http-get の戻り値そのまま
-;; => タイムアウト時: {:resilience/rejected :timeout}
+;; => On success: returns http-get result as-is
+;; => On timeout: {:resilience/rejected :timeout}
 ```
 
-## 拒否レスポンス
+## Rejection Response
 
-全モジュールが統一形式 `{:resilience/rejected <reason>}` で拒否を表現する。
+All modules express rejection using the unified format `{:resilience/rejected <reason>}`.
 
 ```clojure
 (require '[resilience-clj.rejected :as rejected])
@@ -92,7 +92,7 @@ Plain data、高階関数パターン、`comp` / `->` による自然な合成�
 (rejected/reject :custom-reason)                        ;; => {:resilience/rejected :custom-reason}
 ```
 
-## 組み合わせ
+## Composition
 
 ```clojure
 ;; Circuit Breaker + Retry
@@ -104,7 +104,7 @@ Plain data、高階関数パターン、`comp` / `->` による自然な合成�
       (->> (cb/wrap breaker))))
 
 (resilient-call "https://api.example.com")
-;; retry が先に適用され、それでも失敗したら circuit breaker がカウント
+;; retry is applied first; if it still fails, circuit breaker counts the failure
 
 ;; Timeout + Retry + Circuit Breaker
 (def resilient-call
@@ -114,13 +114,13 @@ Plain data、高階関数パターン、`comp` / `->` による自然な合成�
       (->> (cb/wrap breaker))))
 ```
 
-## 設計原則
+## Design Principles
 
-- Plain data（defrecord 不使用）
-- 関数 in → 関数 out（高階関数パターン）
-- 各パターンは独立して使える
-- 組み合わせは `comp` や `->` で自然にできる
-- 状態は明示的に管理し、ライフサイクルを制御可能にする
+- Plain data (no defrecord)
+- Function in, function out (higher-order function pattern)
+- Each pattern is independently usable
+- Composition via `comp` or `->` feels natural
+- State is managed explicitly with controllable lifecycle
 
 ## License
 

@@ -4,7 +4,7 @@
             [resilience-clj.rejected :as rejected]))
 
 ;; ---------------------------------------------------------------------------
-;; デフォルト設定
+;; Defaults
 ;; ---------------------------------------------------------------------------
 
 (def ^:private defaults
@@ -15,18 +15,18 @@
    :on-state-change   nil})
 
 ;; ---------------------------------------------------------------------------
-;; 内部: 状態遷移
+;; Internal: state transitions
 ;; ---------------------------------------------------------------------------
 
 (defn- notify-change!
-  "状態変化コールバックを呼ぶ。on-state-change が nil なら何もしない。"
+  "Invoke the state-change callback. No-op when on-state-change is nil."
   [config old-status new-status]
   (when-let [f (:on-state-change config)]
     (f old-status new-status)))
 
 (defn- transition!
-  "atom 内の状態を new-status に遷移させる。
-   実際に遷移が起きた場合のみコールバックを発火する。"
+  "Transition the atom state to new-status.
+   Fires the callback only when an actual transition occurs."
   [state config new-status]
   (let [prev-status (:status @state)]
     (swap! state assoc :status new-status :failures 0 :successes 0)
@@ -34,7 +34,8 @@
       (notify-change! config prev-status new-status))))
 
 (defn- record-success!
-  "成功を記録する。half-open 時は成功数が half-open-calls に達したら closed に遷移。"
+  "Record a success. In half-open, transitions to closed once
+   successes reach half-open-calls."
   [state config]
   (let [old-state  @state
         new-state  (swap! state
@@ -50,8 +51,8 @@
       (notify-change! config :half-open :closed))))
 
 (defn- record-failure!
-  "失敗を記録する。closed 時は failure-threshold に達したら open に遷移。
-   half-open 時は即座に open に遷移。"
+  "Record a failure. In closed, transitions to open when failures reach
+   failure-threshold. In half-open, transitions to open immediately."
   [state config reset-ch]
   (let [old-state  @state
         new-state  (swap! state
@@ -66,7 +67,7 @@
                              :half-open
                              (assoc s :status :open :failures 0 :successes 0)
 
-                             ;; :open — 何もしない
+                             ;; :open — no-op
                              s)))]
     (when (and (not= :open (:status old-state))
                (= :open (:status new-state)))
@@ -74,11 +75,12 @@
       (async/put! reset-ch :reset))))
 
 ;; ---------------------------------------------------------------------------
-;; 内部: reset タイマー go-loop
+;; Internal: reset timer go-loop
 ;; ---------------------------------------------------------------------------
 
 (defn- start-reset-loop!
-  "reset-ch からメッセージを受け取り、reset-timeout-ms 後に half-open に遷移する go-loop。"
+  "Go-loop that listens on reset-ch and transitions to half-open
+   after reset-timeout-ms."
   [state config reset-ch closed?]
   (async/go-loop []
     (when-not @closed?
@@ -97,17 +99,17 @@
         (recur)))))
 
 ;; ---------------------------------------------------------------------------
-;; 公開 API
+;; Public API
 ;; ---------------------------------------------------------------------------
 
 (defn create
-  "Circuit Breaker インスタンスを生成する。
+  "Create a Circuit Breaker instance.
    opts:
-     :failure-threshold — 連続失敗数の閾値 (default: 5)
-     :reset-timeout-ms  — open → half-open までの待機時間 ms (default: 10000)
-     :half-open-calls   — half-open で closed に戻るために必要な成功数 (default: 1)
-     :failure?          — 戻り値ベースの失敗判定関数 (default: (constantly false))
-     :on-state-change   — (fn [old-status new-status]) 状態遷移コールバック"
+     :failure-threshold — consecutive failure count threshold (default: 5)
+     :reset-timeout-ms  — wait time in ms before open -> half-open (default: 10000)
+     :half-open-calls   — successes needed in half-open to close (default: 1)
+     :failure?          — return-value-based failure predicate (default: (constantly false))
+     :on-state-change   — (fn [old-status new-status]) state transition callback"
   [opts]
   (let [config   (merge defaults opts)
         state    (atom {:status :closed :failures 0 :successes 0})
@@ -120,26 +122,26 @@
      :closed?  closed?}))
 
 (defn status
-  "現在の Circuit Breaker の状態を返す。 :closed | :open | :half-open"
+  "Return the current Circuit Breaker state: :closed | :open | :half-open"
   [breaker]
   (:status @(:state breaker)))
 
 (defn reset!
-  "Circuit Breaker を手動で :closed にリセットする。"
+  "Manually reset the Circuit Breaker to :closed."
   [breaker]
   (transition! (:state breaker) (:config breaker) :closed))
 
 (defn shutdown!
-  "go-loop を停止し、リソースを解放する。冪等。"
+  "Stop the go-loop and release resources. Idempotent."
   [breaker]
   (clojure.core/reset! (:closed? breaker) true)
   (async/close! (:reset-ch breaker)))
 
 (defn wrap
-  "関数 f を Circuit Breaker でラップする。
-   - :closed / :half-open 時: f を実行し、成功/失敗を記録
-   - :open 時: f を実行せず {:resilience/rejected :circuit-open} を返す
-   例外は呼び出し元に再 throw する（失敗としてカウントした上で）。"
+  "Wrap function f with the Circuit Breaker.
+   - :closed / :half-open: executes f, records success/failure
+   - :open: skips f, returns {:resilience/rejected :circuit-open}
+   Exceptions are re-thrown after being counted as failures."
   [breaker f]
   (fn [& args]
     (let [{:keys [state config reset-ch]} breaker

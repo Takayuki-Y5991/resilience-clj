@@ -1,17 +1,17 @@
 (ns resilience-clj.rejected)
 
 (defn reject
-  "拒否レスポンスを生成する。"
+  "Create a rejection response."
   [reason]
   {:resilience/rejected reason})
 
 (defn rejected?
-  "値が拒否レスポンスかどうかを判定する。"
+  "Return true if v is a rejection response."
   [v]
   (and (map? v) (contains? v :resilience/rejected)))
 
 (defn reason
-  "拒否レスポンスから理由を取得する。拒否でなければ nil。"
+  "Extract the rejection reason from v. Returns nil if v is not a rejection."
   [v]
   (when (rejected? v)
     (:resilience/rejected v)))

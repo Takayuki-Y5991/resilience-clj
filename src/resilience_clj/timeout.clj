@@ -2,22 +2,22 @@
   (:require [resilience-clj.rejected :as rejected]))
 
 ;; ---------------------------------------------------------------------------
-;; デフォルト設定
+;; Defaults
 ;; ---------------------------------------------------------------------------
 
 (def ^:private defaults
   {:timeout-ms 5000})
 
 ;; ---------------------------------------------------------------------------
-;; 公開 API
+;; Public API
 ;; ---------------------------------------------------------------------------
 
 (defn wrap
-  "関数 f をタイムアウトでラップする。
-   timeout-ms 以内に完了しなければ {:resilience/rejected :timeout} を返す。
-   future + deref で実現。core.async 不要。
+  "Wrap function f with a timeout.
+   Returns {:resilience/rejected :timeout} if f does not complete
+   within timeout-ms. Uses future + deref; no core.async required.
    opts:
-     :timeout-ms — タイムアウト ms (default: 5000)"
+     :timeout-ms — timeout in ms (default: 5000)"
   [f opts]
   (let [config (merge defaults opts)]
     (fn [& args]
