@@ -1,0 +1,6 @@
+target/
+.lsp/
+.clj-kondo/.cache/
+.lein-failures
+.claude
+.lein/
