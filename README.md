@@ -8,7 +8,7 @@ Plain data, higher-order function pattern, natural composition via `comp` / `->`
 
 ```clojure
 ;; project.clj
-[org.clojars.konkon/resilience-clj "0.1.0"]
+[org.clojars.konkon/resilience-clj "0.2.0"]
 ```
 
 ## Circuit Breaker

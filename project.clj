@@ -1,4 +1,4 @@
-(defproject org.clojars.konkon/resilience-clj "0.1.0"
+(defproject org.clojars.konkon/resilience-clj "0.2.0"
   :description "Resilience patterns for Clojure — Circuit Breaker & Retry"
   :url "https://github.com/Takayuki-Y5991/resilience-clj"
   :license {:name "MIT"
@@ -10,6 +10,8 @@
   :cloverage {:fail-threshold 90}
   :min-lein-version "2.0.0"
   :deploy-repositories [["clojars" {:url "https://clojars.org/repo"
+                                    :username :env/clojars_username
+                                    :password :env/clojars_password
                                     :sign-releases false}]]
   :aliases {"publish" ["deploy" "clojars"]}
   :scm {:name "git"
