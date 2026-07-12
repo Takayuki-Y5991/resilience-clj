@@ -16,6 +16,12 @@
 
 ;; ---------------------------------------------------------------------------
 ;; Internal: state transitions
+;;
+;; All transitions read old/new state atomically via swap-vals! so that
+;; exactly one thread observes (and notifies) each transition.
+;; :epoch increments on every transition to :open; the reset timer only
+;; fires for the epoch it was armed with, so a manual reset! followed by
+;; a re-open cannot be moved to :half-open by a stale timer.
 ;; ---------------------------------------------------------------------------
 
 (defn- notify-change!
@@ -28,51 +34,60 @@
   "Transition the atom state to new-status.
    Fires the callback only when an actual transition occurs."
   [state config new-status]
-  (let [prev-status (:status @state)]
-    (swap! state assoc :status new-status :failures 0 :successes 0)
-    (when (not= prev-status new-status)
-      (notify-change! config prev-status new-status))))
+  (let [[old new] (swap-vals! state assoc
+                              :status new-status :failures 0 :successes 0)]
+    (when (not= (:status old) (:status new))
+      (notify-change! config (:status old) (:status new)))))
 
 (defn- record-success!
-  "Record a success. In half-open, transitions to closed once
-   successes reach half-open-calls."
+  "Record a success. In closed, resets the consecutive-failure count.
+   In half-open, transitions to closed once successes reach half-open-calls."
   [state config]
-  (let [old-state  @state
-        new-state  (swap! state
-                         (fn [{:keys [status successes] :as s}]
-                           (if (= status :half-open)
-                             (let [new-successes (inc successes)]
-                               (if (>= new-successes (:half-open-calls config))
-                                 (assoc s :status :closed :failures 0 :successes 0)
-                                 (assoc s :successes new-successes)))
-                             s)))]
-    (when (and (= :half-open (:status old-state))
-               (= :closed (:status new-state)))
+  (let [[old new] (swap-vals! state
+                              (fn [{:keys [status successes] :as s}]
+                                (case status
+                                  :closed
+                                  (assoc s :failures 0)
+
+                                  :half-open
+                                  (let [new-successes (inc successes)]
+                                    (if (>= new-successes (:half-open-calls config))
+                                      (assoc s :status :closed :failures 0 :successes 0)
+                                      (assoc s :successes new-successes)))
+
+                                  ;; :open — no-op
+                                  s)))]
+    (when (and (= :half-open (:status old))
+               (= :closed (:status new)))
       (notify-change! config :half-open :closed))))
 
 (defn- record-failure!
-  "Record a failure. In closed, transitions to open when failures reach
-   failure-threshold. In half-open, transitions to open immediately."
+  "Record a failure. In closed, transitions to open when consecutive
+   failures reach failure-threshold. In half-open, transitions to open
+   immediately."
   [state config reset-ch]
-  (let [old-state  @state
-        new-state  (swap! state
-                         (fn [{:keys [status failures] :as s}]
-                           (case status
-                             :closed
-                             (let [new-failures (inc failures)]
-                               (if (>= new-failures (:failure-threshold config))
-                                 (assoc s :status :open :failures new-failures)
-                                 (assoc s :failures new-failures)))
+  (let [[old new] (swap-vals! state
+                              (fn [{:keys [status failures] :as s}]
+                                (case status
+                                  :closed
+                                  (let [new-failures (inc failures)]
+                                    (if (>= new-failures (:failure-threshold config))
+                                      (-> s
+                                          (assoc :status :open :failures new-failures)
+                                          (update :epoch inc))
+                                      (assoc s :failures new-failures)))
 
-                             :half-open
-                             (assoc s :status :open :failures 0 :successes 0)
+                                  :half-open
+                                  (-> s
+                                      (assoc :status :open :failures 0 :successes 0)
+                                      (update :epoch inc))
 
-                             ;; :open — no-op
-                             s)))]
-    (when (and (not= :open (:status old-state))
-               (= :open (:status new-state)))
-      (notify-change! config (:status old-state) :open)
-      (async/put! reset-ch :reset))))
+                                  ;; :open — no-op
+                                  s)))]
+    (when (and (not= :open (:status old))
+               (= :open (:status new)))
+      (notify-change! config (:status old) :open)
+      (async/put! reset-ch (:epoch new)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Internal: reset timer go-loop
@@ -80,21 +95,23 @@
 
 (defn- start-reset-loop!
   "Go-loop that listens on reset-ch and transitions to half-open
-   after reset-timeout-ms."
+   after reset-timeout-ms. Each message carries the epoch of the open
+   transition that armed it; a stale epoch (breaker was reset and
+   re-opened meanwhile) is ignored."
   [state config reset-ch closed?]
   (async/go-loop []
     (when-not @closed?
-      (when-let [_ (async/<! reset-ch)]
+      (when-let [epoch (async/<! reset-ch)]
         (async/<! (async/timeout (:reset-timeout-ms config)))
         (when-not @closed?
-          (let [old-state @state
-                new-state (swap! state
-                                 (fn [{:keys [status] :as s}]
-                                   (if (= status :open)
-                                     (assoc s :status :half-open :successes 0)
-                                     s)))]
-            (when (and (= :open (:status old-state))
-                       (= :half-open (:status new-state)))
+          (let [[old new] (swap-vals! state
+                                      (fn [s]
+                                        (if (and (= :open (:status s))
+                                                 (= epoch (:epoch s)))
+                                          (assoc s :status :half-open :successes 0)
+                                          s)))]
+            (when (and (= :open (:status old))
+                       (= :half-open (:status new)))
               (notify-change! config :open :half-open))))
         (recur)))))
 
@@ -112,7 +129,7 @@
      :on-state-change   — (fn [old-status new-status]) state transition callback"
   [opts]
   (let [config   (merge defaults opts)
-        state    (atom {:status :closed :failures 0 :successes 0})
+        state    (atom {:status :closed :failures 0 :successes 0 :epoch 0})
         reset-ch (async/chan (async/sliding-buffer 1))
         closed?  (atom false)]
     (start-reset-loop! state config reset-ch closed?)
@@ -141,7 +158,9 @@
   "Wrap function f with the Circuit Breaker.
    - :closed / :half-open: executes f, records success/failure
    - :open: skips f, returns {:resilience/rejected :circuit-open}
-   Exceptions are re-thrown after being counted as failures."
+   Exceptions are re-thrown after being counted as failures.
+   Note: half-open does not limit concurrent probe calls; half-open-calls
+   only sets how many successes are needed to close."
   [breaker f]
   (fn [& args]
     (let [{:keys [state config reset-ch]} breaker

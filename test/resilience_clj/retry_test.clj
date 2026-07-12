@@ -130,7 +130,18 @@
       (is (= {:status 200 :body "ok"} (resilient))))))
 
 ;; ---------------------------------------------------------------------------
-;; 4.6 argument passthrough
+;; 4.6 config validation
+;; ---------------------------------------------------------------------------
+
+(deftest invalid-max-attempts-test
+  (testing "max-attempts < 1 is rejected at wrap time"
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (retry/wrap succeeding-fn {:max-attempts 0})))
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (retry/wrap-async succeeding-fn {:max-attempts -1})))))
+
+;; ---------------------------------------------------------------------------
+;; 4.7 argument passthrough
 ;; ---------------------------------------------------------------------------
 
 (deftest args-passthrough-test

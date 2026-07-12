@@ -44,6 +44,13 @@ Plain data, higher-order function pattern, natural composition via `comp` / `->`
 (cb/shutdown! breaker)
 ```
 
+Notes:
+
+- `:failure-threshold` counts **consecutive** failures — a success while
+  `:closed` resets the counter.
+- `:half-open` does not limit concurrent probe calls; `:half-open-calls`
+  only sets how many successes are needed to close.
+
 ## Retry
 
 ```clojure
@@ -68,6 +75,14 @@ Plain data, higher-order function pattern, natural composition via `comp` / `->`
 (async/<!! (async-call "https://api.example.com"))
 ```
 
+Notes:
+
+- `wrap-async` runs `f` on a dedicated thread (`async/thread`), so
+  blocking functions (HTTP calls etc.) are safe to wrap.
+- When retries are exhausted by exceptions, the last exception object is
+  put on the channel as a value (not re-thrown) — check with
+  `(instance? Throwable result)`.
+
 ## Timeout
 
 ```clojure
@@ -79,6 +94,12 @@ Plain data, higher-order function pattern, natural composition via `comp` / `->`
 ;; => On success: returns http-get result as-is
 ;; => On timeout: {:resilience/rejected :timeout}
 ```
+
+Notes:
+
+- Exceptions thrown by `f` are re-thrown as-is (ex-data preserved).
+- On timeout the underlying future is cancelled via thread interrupt; if
+  `f` ignores interruption, its thread keeps running until `f` returns.
 
 ## Rejection Response
 

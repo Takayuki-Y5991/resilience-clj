@@ -86,6 +86,19 @@
       (is (= :open (cb/status breaker)))
       (cb/shutdown! breaker))))
 
+(deftest success-resets-failure-count-test
+  (testing "a success in :closed resets the consecutive-failure count"
+    (let [breaker   (cb/create {:failure-threshold 3})
+          fail-call (cb/wrap breaker failing-fn)
+          ok-call   (cb/wrap breaker succeeding-fn)]
+      (dotimes [_ 2] (is (thrown? Exception (fail-call))))
+      (ok-call)
+      (dotimes [_ 2] (is (thrown? Exception (fail-call))))
+      (is (= :closed (cb/status breaker)))
+      (is (thrown? Exception (fail-call)))
+      (is (= :open (cb/status breaker)))
+      (cb/shutdown! breaker))))
+
 ;; ---------------------------------------------------------------------------
 ;; 3.4 circuit open rejection
 ;; ---------------------------------------------------------------------------
@@ -126,6 +139,25 @@
       (is (thrown? Exception (safe-call)))
       (is (= :open (cb/status breaker)))
       (Thread/sleep 250)
+      (is (= :half-open (cb/status breaker)))
+      (cb/shutdown! breaker))))
+
+(deftest stale-reset-timer-test
+  (testing "a timer armed by an earlier open does not shorten the wait of a later open"
+    (let [breaker   (cb/create {:failure-threshold 1
+                                :reset-timeout-ms  300})
+          safe-call (cb/wrap breaker failing-fn)]
+      ;; first open arms the timer (fires at ~t=300, must be ignored)
+      (is (thrown? Exception (safe-call)))
+      (Thread/sleep 50)
+      (cb/reset! breaker)
+      ;; second open at ~t=50; its own timer runs ~t=300 -> ~t=600
+      (is (thrown? Exception (safe-call)))
+      (Thread/sleep 350)
+      ;; ~t=400: the stale timer has fired but must not have transitioned
+      (is (= :open (cb/status breaker)))
+      (Thread/sleep 350)
+      ;; ~t=750: the second timer has elapsed
       (is (= :half-open (cb/status breaker)))
       (cb/shutdown! breaker))))
 

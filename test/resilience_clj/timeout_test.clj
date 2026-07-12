@@ -14,10 +14,6 @@
   (Thread/sleep 5000)
   {:status 200 :body "ok"})
 
-(defn- slow-fn-with-args [a b]
-  (Thread/sleep 5000)
-  (+ a b))
-
 ;; ---------------------------------------------------------------------------
 ;; 7.1 wrap — 基本ラップ
 ;; ---------------------------------------------------------------------------
@@ -62,7 +58,15 @@
   (testing "元の関数が例外を投げた場合はそのまま再 throw する"
     (let [f    (fn [& _] (throw (ex-info "boom" {:type :test})))
           safe (timeout/wrap f {:timeout-ms 1000})]
-      (is (thrown-with-msg? Exception #"boom" (safe))))))
+      (is (thrown-with-msg? Exception #"boom" (safe)))))
+  (testing "ExecutionException に包まれず、元の例外型と ex-data が保持される"
+    (let [f    (fn [& _] (throw (ex-info "boom" {:code 42})))
+          safe (timeout/wrap f {:timeout-ms 1000})]
+      (try
+        (safe)
+        (is false "should have thrown")
+        (catch clojure.lang.ExceptionInfo e
+          (is (= {:code 42} (ex-data e))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; 7.5 デフォルト設定
