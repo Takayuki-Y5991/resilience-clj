@@ -96,6 +96,23 @@
 ;; 6.5 CB + Retry + Timeout composition
 ;; ---------------------------------------------------------------------------
 
+(deftest timeout-cancels-inner-retry-test
+  (let [calls (atom 0)
+        started (promise)
+        finished (promise)
+        blocked (promise)
+        retried (retry/wrap (fn [] (swap! calls inc) (deliver started true) @blocked)
+                            {:max-attempts 3 :backoff-ms 0})
+        safe (timeout/wrap (fn [] (try (retried) (finally (deliver finished true))))
+                           {:timeout-ms 1000})
+        result (future (safe))]
+    (try
+      (is (= true (deref started 5000 ::not-started)))
+      (is (= {:resilience/rejected :timeout} (deref result 5000 ::not-finished)))
+      (is (= true (deref finished 5000 ::not-finished)))
+      (is (= 1 @calls))
+      (finally (deliver blocked nil)))))
+
 (deftest cb-retry-timeout-composition-test
   (testing "Timeout + Retry + CB composition chain works correctly"
     (let [breaker   (cb/create {:failure-threshold 2})

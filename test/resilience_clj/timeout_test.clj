@@ -21,7 +21,10 @@
 (deftest wrap-success-test
   (testing "タイムアウト内に完了すれば戻り値をそのまま返す"
     (let [safe (timeout/wrap fast-fn {:timeout-ms 1000})]
-      (is (= {:status 200 :body "ok"} (safe))))))
+      (is (= {:status 200 :body "ok"} (safe)))))
+  (testing "以前のタイムアウト判定用キーワードもそのまま返す"
+    (let [safe (timeout/wrap (constantly :resilience-clj.timeout/timed-out) {})]
+      (is (= :resilience-clj.timeout/timed-out (safe))))))
 
 (deftest wrap-no-retry-on-success-test
   (testing "成功時は1回だけ呼ばれる"

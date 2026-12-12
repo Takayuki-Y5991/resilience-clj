@@ -3,9 +3,9 @@
   :url "https://github.com/Takayuki-Y5991/resilience-clj"
   :license {:name "MIT"
             :url "https://opensource.org/licenses/MIT"}
-  :dependencies [[org.clojure/clojure "1.12.0"]
-                 [org.clojure/core.async "1.7.701"]]
-  :profiles {:dev {:dependencies [[org.clojure/test.check "1.1.1"]]
+  :dependencies [[org.clojure/clojure "1.12.8"]
+                 [org.clojure/core.async "1.9.865"]]
+  :profiles {:dev {:dependencies [[org.clojure/test.check "1.1.3"]]
                    :plugins [[lein-cloverage "1.2.4"]]}}
   :cloverage {:fail-threshold 90}
   :min-lein-version "2.0.0"

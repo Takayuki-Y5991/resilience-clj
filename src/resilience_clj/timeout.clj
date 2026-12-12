@@ -9,6 +9,8 @@
 (def ^:private defaults
   {:timeout-ms 5000})
 
+(def ^:private timed-out (Object.))
+
 ;; ---------------------------------------------------------------------------
 ;; Public API
 ;; ---------------------------------------------------------------------------
@@ -29,10 +31,10 @@
     (fn [& args]
       (let [fut    (future (apply f args))
             result (try
-                     (deref fut (:timeout-ms config) ::timed-out)
+                     (deref fut (:timeout-ms config) timed-out)
                      (catch ExecutionException e
                        (throw (or (.getCause e) e))))]
-        (if (= result ::timed-out)
+        (if (identical? result timed-out)
           (do (future-cancel fut)
               (rejected/reject :timeout))
           result)))))

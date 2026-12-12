@@ -134,11 +134,17 @@
 ;; ---------------------------------------------------------------------------
 
 (deftest invalid-max-attempts-test
-  (testing "max-attempts < 1 is rejected at wrap time"
+  (doseq [wrapper [retry/wrap retry/wrap-async]
+          value [0 -1 1.5 nil "3"]]
     (is (thrown? clojure.lang.ExceptionInfo
-                 (retry/wrap succeeding-fn {:max-attempts 0})))
-    (is (thrown? clojure.lang.ExceptionInfo
-                 (retry/wrap-async succeeding-fn {:max-attempts -1})))))
+                 (wrapper succeeding-fn {:max-attempts value})))))
+
+(deftest interruption-stops-retry-test
+  (let [calls (atom 0)
+        error (InterruptedException. "interrupted")
+        resilient (retry/wrap (fn [] (swap! calls inc) (throw error)) {:backoff-ms 0})]
+    (is (identical? error (try (resilient) (catch InterruptedException e e))))
+    (is (= 1 @calls))))
 
 ;; ---------------------------------------------------------------------------
 ;; 4.7 argument passthrough

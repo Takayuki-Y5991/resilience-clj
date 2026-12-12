@@ -77,6 +77,9 @@ Notes:
 
 Notes:
 
+- `:max-attempts` must be a positive integer and includes the initial call.
+- `InterruptedException` stops retries immediately: `wrap` rethrows it and
+  `wrap-async` puts it on the result channel.
 - `wrap-async` runs `f` on a dedicated thread (`async/thread`), so
   blocking functions (HTTP calls etc.) are safe to wrap.
 - When retries are exhausted by exceptions, the last exception object is
@@ -128,6 +131,10 @@ All modules express rejection using the unified format `{:resilience/rejected <r
 ;; retry is applied first; if it still fails, circuit breaker counts the failure
 
 ;; Timeout + Retry + Circuit Breaker
+(def breaker (cb/create {:failure-threshold 5
+                         :reset-timeout-ms 10000
+                         :failure? rejected/rejected?}))
+
 (def resilient-call
   (-> http-get
       (timeout/wrap {:timeout-ms 3000})
