@@ -4,7 +4,7 @@
   <groupId>org.clojars.konkon</groupId>
   <artifactId>resilience-clj</artifactId>
   <packaging>jar</packaging>
-  <version>0.2.0</version>
+  <version>0.2.1</version>
   <name>resilience-clj</name>
   <description>Resilience patterns for Clojure — Circuit Breaker &amp; Retry</description>
   <url>https://github.com/Takayuki-Y5991/resilience-clj</url>
@@ -18,7 +18,7 @@
     <url>https://github.com/Takayuki-Y5991/resilience-clj</url>
     <connection>scm:git:git://github.com/Takayuki-Y5991/resilience-clj.git</connection>
     <developerConnection>scm:git:ssh://git@github.com/Takayuki-Y5991/resilience-clj.git</developerConnection>
-    <tag>12f98f2dd2885d498f678a9e7d393c03f022ab70</tag>
+    <tag>56f8581ba000175928bdf025db913db3921c2668</tag>
   </scm>
   <build>
     <sourceDirectory>src</sourceDirectory>
