@@ -1,4 +1,4 @@
-(defproject org.clojars.konkon/resilience-clj "0.2.0"
+(defproject org.clojars.konkon/resilience-clj "0.2.1"
   :description "Resilience patterns for Clojure — Circuit Breaker & Retry"
   :url "https://github.com/Takayuki-Y5991/resilience-clj"
   :license {:name "MIT"
