@@ -1,7 +1,6 @@
 (ns resilience-clj.circuit-breaker-test
   (:require
-   [clojure.test :refer [deftest is testing use-fixtures]]
-   [clojure.core.async :as async]
+   [clojure.test :refer [deftest is testing]]
    [resilience-clj.circuit-breaker :as cb]))
 
 ;; ---------------------------------------------------------------------------
@@ -151,13 +150,13 @@
       (is (thrown? Exception (safe-call)))
       (Thread/sleep 50)
       (cb/reset! breaker)
-      ;; second open at ~t=50; its own timer runs ~t=300 -> ~t=600
+      ;; second open at ~t=50; its own timer fires around t=350
       (is (thrown? Exception (safe-call)))
-      (Thread/sleep 350)
-      ;; ~t=400: the stale timer has fired but must not have transitioned
+      (Thread/sleep 270)
+      ;; The stale timer has fired but the second deadline has not
       (is (= :open (cb/status breaker)))
-      (Thread/sleep 350)
-      ;; ~t=750: the second timer has elapsed
+      (Thread/sleep 100)
+      ;; The second deadline has elapsed
       (is (= :half-open (cb/status breaker)))
       (cb/shutdown! breaker))))
 
@@ -234,3 +233,58 @@
       (cb/reset! breaker)
       (is (= [[:closed :open] [:open :closed]] @changes))
       (cb/shutdown! breaker))))
+
+(deftest callback-failure-does-not-interfere-test
+  (let [breaker (cb/create {:failure-threshold 1 :reset-timeout-ms 30
+                            :on-state-change (fn [& _] (throw (ex-info "callback" {})))})
+        call (cb/wrap breaker failing-fn)]
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"connection refused" (call)))
+    (Thread/sleep 100)
+    (is (= :half-open (cb/status breaker)))
+    (is (= :ok ((cb/wrap breaker (constantly :ok)))))
+    (is (= :closed (cb/status breaker)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"connection refused" (call)))
+    (Thread/sleep 100)
+    (is (= :half-open (cb/status breaker)))
+    (cb/shutdown! breaker)))
+
+(deftest stale-call-completion-test
+  (doseq [result [:success :failure]]
+    (let [started (promise) release (promise)
+          breaker (cb/create {:failure-threshold 1})
+          call (cb/wrap breaker #(do (deliver started true) @release
+                                     (if (= result :failure) (throw (ex-info "old" {})) :ok)))
+          pending (future (try (call) (catch Exception _ nil)))]
+      @started
+      (cb/reset! breaker)
+      (deliver release true)
+      @pending
+      (is (= :closed (cb/status breaker)))
+      (is (zero? (:failures @(:state breaker))))
+      (cb/shutdown! breaker))))
+
+(deftest stale-closed-success-does-not-close-half-open-test
+  (let [started (promise) release (promise) half-open (promise)
+        breaker (cb/create {:failure-threshold 1 :reset-timeout-ms 30
+                            :on-state-change (fn [_ new] (when (= :half-open new) (deliver half-open true)))})
+        pending (future ((cb/wrap breaker #(do (deliver started true) @release :ok))))]
+    @started
+    (is (thrown? Exception ((cb/wrap breaker failing-fn))))
+    (is (= true (deref half-open 2000 false)))
+    (deliver release true)
+    (is (= :ok (deref pending 2000 :timed-out)))
+    (is (= :half-open (cb/status breaker)))
+    (cb/shutdown! breaker)))
+
+(deftest multiple-half-open-successes-test
+  (let [half-open (promise)
+        breaker (cb/create {:failure-threshold 1 :reset-timeout-ms 30 :half-open-calls 2
+                            :on-state-change (fn [_ new] (when (= :half-open new) (deliver half-open true)))})
+        success (cb/wrap breaker (constantly :ok))]
+    (is (thrown? Exception ((cb/wrap breaker failing-fn))))
+    (is (= true (deref half-open 2000 false)))
+    (is (= :ok (success)))
+    (is (= :half-open (cb/status breaker)))
+    (is (= :ok (success)))
+    (is (= :closed (cb/status breaker)))
+    (cb/shutdown! breaker)))

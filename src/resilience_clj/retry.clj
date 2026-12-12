@@ -18,7 +18,7 @@
 
 (defn- validate-config!
   [config]
-  (when-not (pos? (:max-attempts config))
+  (when-not (and (integer? (:max-attempts config)) (pos? (:max-attempts config)))
     (throw (ex-info ":max-attempts must be a positive integer"
                     {:max-attempts (:max-attempts config)}))))
 
@@ -62,7 +62,7 @@
               last? (>= (inc attempt) (:max-attempts config))]
           (cond
             exception
-            (if last?
+            (if (or last? (instance? InterruptedException exception))
               (throw exception)
               (do (Thread/sleep (calc-backoff-ms config attempt))
                   (recur (inc attempt))))
@@ -95,7 +95,7 @@
               last? (>= (inc attempt) (:max-attempts config))]
           (cond
             exception
-            (if last?
+            (if (or last? (instance? InterruptedException exception))
               exception
               (do (async/<! (async/timeout (calc-backoff-ms config attempt)))
                   (recur (inc attempt))))

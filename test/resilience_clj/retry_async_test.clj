@@ -65,6 +65,14 @@
           result    (async/<!! (resilient))]
       (is (instance? Throwable result)))))
 
+(deftest wrap-async-interruption-stops-retry-test
+  (let [calls (atom 0)
+        error (InterruptedException. "interrupted")
+        resilient (retry/wrap-async (fn [] (swap! calls inc) (throw error))
+                                    {:backoff-ms 0})]
+    (is (identical? error (async/<!! (resilient))))
+    (is (= 1 @calls))))
+
 ;; ---------------------------------------------------------------------------
 ;; 5.3 return-value-based retry (async)
 ;; ---------------------------------------------------------------------------
